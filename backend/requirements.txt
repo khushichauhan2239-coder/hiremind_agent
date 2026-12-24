@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+psycopg2-binary
+PyPDF2
+python-multipart
+pydantic
+python-dotenv
+openai

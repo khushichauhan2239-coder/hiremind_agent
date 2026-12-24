@@ -1,0 +1,135 @@
+-- Idempotent HireMind schema upgrade.
+-- Safe to run against the original three-table schema or a newer database.
+-- Run with: psql -U postgres -d hiremind -f schema.sql
+
+CREATE TABLE IF NOT EXISTS users (
+    id SERIAL PRIMARY KEY,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    password VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id SERIAL PRIMARY KEY,
+    title VARCHAR(255) NOT NULL,
+    skills TEXT NOT NULL DEFAULT '',
+    description TEXT
+);
+
+CREATE TABLE IF NOT EXISTS candidates (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255),
+    resume_filename VARCHAR(255),
+    resume_text TEXT
+);
+
+-- Upgrade legacy columns used by the current API.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(32) NOT NULL DEFAULT 'candidate';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ALTER COLUMN password DROP NOT NULL;
+
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS hr_id INTEGER;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS salary TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS experience_required INTEGER;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS job_type TEXT NOT NULL DEFAULT '';
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS posted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS deadline DATE;
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'open';
+
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS skills TEXT NOT NULL DEFAULT '';
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS education TEXT NOT NULL DEFAULT '';
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS experience TEXT NOT NULL DEFAULT '';
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS location TEXT NOT NULL DEFAULT '';
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active';
+ALTER TABLE candidates ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS hr_recruiters (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER,
+    name VARCHAR(255) NOT NULL DEFAULT '',
+    email VARCHAR(255) NOT NULL DEFAULT '',
+    contact_no VARCHAR(64) NOT NULL DEFAULT '',
+    company_name VARCHAR(255) NOT NULL DEFAULT '',
+    designation VARCHAR(255) NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    status VARCHAR(32) NOT NULL DEFAULT 'active'
+);
+
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS user_id INTEGER;
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS name VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS email VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS contact_no VARCHAR(64) NOT NULL DEFAULT '';
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS company_name VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS designation VARCHAR(255) NOT NULL DEFAULT '';
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE hr_recruiters ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'active';
+
+CREATE TABLE IF NOT EXISTS applications (
+    id SERIAL PRIMARY KEY,
+    candidate_id INTEGER NOT NULL,
+    job_id INTEGER NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'applied',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS id SERIAL;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS candidate_id INTEGER;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS job_id INTEGER;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'applied';
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    token_hash CHAR(64) PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS application_events (
+    id SERIAL PRIMARY KEY,
+    application_id INTEGER NOT NULL,
+    actor_user_id INTEGER,
+    from_status VARCHAR(32),
+    to_status VARCHAR(32) NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS interviews (
+    id SERIAL PRIMARY KEY,
+    application_id INTEGER NOT NULL,
+    scheduled_at TIMESTAMPTZ NOT NULL,
+    interview_type VARCHAR(32) NOT NULL DEFAULT 'video',
+    meeting_link TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    status VARCHAR(32) NOT NULL DEFAULT 'scheduled',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS application_id INTEGER;
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ;
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS interview_type VARCHAR(32) NOT NULL DEFAULT 'video';
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS meeting_link TEXT NOT NULL DEFAULT '';
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS notes TEXT NOT NULL DEFAULT '';
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'scheduled';
+ALTER TABLE interviews ADD COLUMN IF NOT EXISTS created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+CREATE INDEX IF NOT EXISTS idx_candidates_user_id ON candidates(user_id);
+CREATE INDEX IF NOT EXISTS idx_applications_job_id ON applications(job_id);
+CREATE INDEX IF NOT EXISTS idx_applications_candidate_id ON applications(candidate_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON user_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_events_application_id ON application_events(application_id);
+CREATE INDEX IF NOT EXISTS idx_interviews_application_id ON interviews(application_id);
+
+-- Keep the documented local starter account working on both new and old DBs.
+INSERT INTO users (email, password, role, status)
+VALUES ('admin@hiremind.com', 'admin123', 'admin', 'active')
+ON CONFLICT (email) DO NOTHING;
+
+UPDATE users SET role = 'admin' WHERE email = 'admin@hiremind.com';
